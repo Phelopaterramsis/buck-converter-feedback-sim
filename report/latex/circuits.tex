@@ -1,0 +1,93 @@
+% ---------- small-signal model ----------
+\newcommand{\figSmallSignal}{%
+\begin{circuitikz}[scale=0.85, transform shape]
+  \draw (0,0) to[american controlled voltage source, invert, l={$D\hat v_g + V_g\hat d$}] (0,3)
+        to[L, l=$L$, i>^=$\hat i$] (3.2,3) -- (7.6,3);
+  \draw (4.4,3) node[circ]{} to[C, l_=$C$] (4.4,1.5) to[R, l_=$R_O$] (4.4,0);
+  \draw (6.0,3) node[circ]{} to[R, l_=$R$] (6.0,0);
+  \draw (7.6,3) to[I, l_=$\hat i_{load}$] (7.6,0);
+  \draw (0,0) -- (7.6,0);
+  \node[circ] at (4.4,0) {}; \node[circ] at (6.0,0) {};
+  \draw (7.6,3) -- (8.6,3) node[ocirc]{};
+  \draw (7.6,0) -- (8.6,0) node[ocirc]{};
+  \node at (8.9,2.4) {$+$}; \node at (8.9,1.5) {$\hat v$}; \node at (8.9,0.6) {$-$};
+  \draw[decorate, decoration={brace, amplitude=5pt, mirror}] (4.0,-0.35) -- (6.4,-0.35)
+     node[midway, below=5pt, font=\small] {$Z_p(s) = R\,\|\left(R_O+\frac{1}{sC}\right)$};
+\end{circuitikz}}
+
+% ---------- Type-III compensator ----------
+\newcommand{\figTypeIII}[1]{%
+\begin{circuitikz}[scale=#1, transform shape]
+  \draw (6,0) node[op amp](OA){\scriptsize $U_{1B}$};
+  % input network Z_i
+  \draw (0,0.5) node[ocirc]{} node[left]{$v_s = Hv$} -- (1,0.5);
+  \draw (1,0.5) to[R, l=$R_1$] (4.2,0.5);
+  \draw (1,0.5) node[circ]{} -- (1,-0.9) to[R, l_=$R_3$] (2.6,-0.9) to[C, l_=$C_3$] (4.2,-0.9) -- (4.2,0.5);
+  \draw (4.2,0.5) node[circ]{} -- (OA.-);
+  % feedback network Z_f
+  \draw (4.2,0.5) -- (4.2,2.0) to[R, l=$R_2$] (6.0,2.0) to[C, l=$C_1$] (7.8,2.0) -- (7.8,0);
+  \draw (4.2,2.0) node[circ]{} -- (4.2,3.4) to[C, l=$C_2$] (7.8,3.4) -- (7.8,2.0) node[circ]{};
+  \draw (OA.out) -- (7.8,0) node[circ]{} -- (9,0) node[ocirc]{} node[right]{$v_c$};
+  % reference
+  \draw (OA.+) -| (4.6,-1.6) to[V, l={$V_{ref}=5\,$V}] (4.6,-3.4) node[ground]{};
+  \node[font=\small] at (1.9,-1.9) {$Z_i(s)$};
+  \node[font=\small] at (8.7,2.7) {$Z_f(s)$};
+\end{circuitikz}}
+
+% ---------- complete closed-loop circuit ----------
+\newcommand{\figComplete}{%
+\begin{circuitikz}[scale=0.8, transform shape]
+  % ---------------- power stage ----------------
+  \draw (0,0) to[V, invert, l=$V_g$] (0,3) to[nos, l=$S_T$] (2.2,3) -- (2.6,3)
+        to[L, l=$L$, i>_=$i_L$] (5.0,3) -- (9.4,3);
+  \draw (2.6,0) to[D*, l=$S_D$] (2.6,3); \node[circ] at (2.6,3) {};
+  \draw (6.0,3) node[circ]{} to[C, l_=$C$] (6.0,1.5) to[R, l_=$R_O$] (6.0,0);
+  \draw (7.6,3) node[circ]{} to[R, l_=$R$] (7.6,0);
+  \draw (0,0) -- (7.6,0);
+  \node[circ] at (2.6,0) {}; \node[circ] at (6.0,0) {};
+  \node at (8.3,2.3) {$+$}; \node at (8.3,1.5) {$v$}; \node at (8.3,0.7) {$-$};
+  \draw (0,0) node[ground]{};
+  % ---------------- voltage sensing ----------------
+  \draw (9.4,3) node[circ]{} to[R, l=$R_a$] (9.4,0.7) to[R, l=$R_b$] (9.4,-1.4) node[ground]{};
+  \draw (9.4,0.7) node[circ]{} -- (12.9,0.7);
+  \draw[densely dashed, gray] (8.8,-1.95) rectangle (13.6,3.6);
+  \node[font=\footnotesize, gray, anchor=north east, align=right] at (13.6,3.6) {voltage sensing\\$H = R_b/(R_a+R_b)$};
+  \begin{scope}[yshift=-1.7cm]
+  \draw (12.0,-4.0) node[op amp, xscale=-1, scale=0.8](BUF){};
+  \node[font=\scriptsize] at (12.05,-4.0) {$U_{1A}$};
+  \draw (BUF.out) -- (10.7,-4.0) coordinate(bo);
+  \draw (BUF.-) -- ++(0.35,0) |- ($(BUF.out)+(-0.35,0.95)$) -- (bo);
+  \node[circ] at (bo) {};
+  % ---------------- error amplifier + PID compensator ----------------
+  \draw (bo) -- (10.0,-4.0);
+  \draw (10.0,-4.0) node[circ]{} to[R, l_=$R_1$] (7.4,-4.0);
+  \draw (10.0,-4.0) -- (10.0,-5.2) to[C, l=$C_3$] (8.7,-5.2) to[R, l=$R_3$] (7.4,-5.2) -- (7.4,-4.0);
+  \draw (5.4,-4.4) node[op amp, xscale=-1, scale=0.8](EA){};
+  \node[font=\scriptsize] at (5.45,-4.4) {$U_{1B}$};
+  \draw (7.4,-4.0) node[circ]{} -- (EA.-);
+  \draw (7.4,-4.0) -- (7.4,-2.8) to[R, l_=$R_2$] (5.6,-2.8) to[C, l_=$C_1$] (3.8,-2.8) -- (3.8,-4.4);
+  \draw (7.4,-2.8) node[circ]{} -- (7.4,-1.6) to[C, l_=$C_2$] (3.8,-1.6) -- (3.8,-2.8) node[circ]{};
+  \draw (EA.out) -- (3.8,-4.4) node[circ]{} -- (3.4,-4.4);
+  \draw (EA.+) -| (6.9,-5.6) to[V, l_=$V_{ref}$] (6.9,-7.2) node[ground]{};
+  \node[font=\scriptsize, fill=white, inner sep=1pt] at (3.75,-4.75) {$v_c$};
+  % ---------------- modulator ----------------
+  \draw (1.7,-5.6) node[op amp, noinv input up, xscale=-1, scale=0.8](CMP){};
+  \node[font=\scriptsize] at (1.75,-5.6) {CMP};
+  \draw (3.4,-4.4) |- (CMP.+);
+  \draw (CMP.-) -| (2.85,-6.6) to[sV, l=$v_{saw}$] (2.85,-8.2) node[ground]{};
+  \draw (CMP.out) -- (0.2,-5.6) -- (0.2,-5.0);
+  \draw (0.2,-4.9) node[buffer, rotate=90, scale=0.55](DRV){};
+  \draw (DRV.out) -- (0.2,-3.0) -- (1.1,-3.0) coordinate(gd);
+  \node[font=\scriptsize, anchor=east] at (-0.1,-4.9) {driver};
+  % ---------------- block outlines ----------------
+  \draw[densely dashed, gray] (3.25,-7.8) rectangle (10.4,-0.75);
+  \node[font=\footnotesize, gray, anchor=south east, align=right] at (10.4,-7.8) {error amplifier\\+ PID compensator};
+  \draw[densely dashed, gray] (-1.3,-8.75) rectangle (3.2,-2.5);
+  \node[font=\footnotesize, gray, anchor=north west, align=left] at (-1.3,-8.75) {modulator\\($V_M=1\,$V, $f_s=140\,$kHz)};
+  \draw[densely dashed, gray] (10.45,-5.4) rectangle (13.6,-2.6);
+  \node[font=\footnotesize, gray, anchor=north east] at (13.6,-5.4) {buffer};
+  \end{scope}
+  \draw (12.9,0.7) |- (BUF.+);
+  \draw[-{Latex}] (gd) -- (1.1,2.7);
+  \node[font=\scriptsize, anchor=west] at (1.15,2.2) {$q(t)$};
+\end{circuitikz}}

@@ -1,0 +1,515 @@
+\documentclass[11pt]{article}
+\usepackage[margin=0.9in]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs,array,multirow}
+\usepackage{graphicx}
+\usepackage{float}
+\usepackage[font=small,labelfont=bf]{caption}
+\usepackage[american]{circuitikz}
+\usetikzlibrary{decorations.pathreplacing,arrows.meta,calc}
+\usepackage{listings}
+\usepackage{needspace}
+\usepackage{tcolorbox}
+\usepackage{tocloft}
+\renewcommand{\cftsecleader}{\cftdotfill{\cftdotsep}}
+\setlength{\cftbeforesecskip}{2.5pt}
+\usepackage{hyperref}
+\hypersetup{colorlinks=true, linkcolor=black, urlcolor=blue!60!black, linktoc=all, bookmarksopen=true,
+  pdftitle={Power Electronics I Project: Feedback Control Design for a 36 V to 12 V Buck Converter},
+  pdfauthor={Phelopater Ramsis}}
+% starred (unnumbered) headings that still appear in the contents and the PDF bookmarks
+\newcommand{\Sec}[1]{\section*{#1}\addcontentsline{toc}{section}{#1}}
+\newcommand{\SubSec}[1]{\subsection*{#1}\addcontentsline{toc}{subsection}{#1}}
+\lstset{language=Python, basicstyle=\ttfamily\scriptsize, keywordstyle=\color{blue!55!black}, commentstyle=\color{black!55}, frame=single, rulecolor=\color{black!30}, columns=fullflexible, keepspaces=true, showstringspaces=false, xleftmargin=4pt, xrightmargin=4pt}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{5pt}
+\newcommand{\mg}[1]{\left\| #1 \right\|}
+\newcommand{\unit}[1]{\,\mathrm{#1}}
+\graphicspath{{figs/}{../figs/}}
+\input{circuits.tex}
+
+\title{Power Electronics I Project\\[2pt] \large Feedback Control Design for a 36\,V to 12\,V Buck Converter}
+\author{Phelopater Ramsis}
+\date{EEE5317C Power Electronics I \quad$\cdot$\quad University of Florida \quad$\cdot$\quad Fall 2026}
+\begin{document}
+\maketitle
+\vspace{-1em}
+\tableofcontents
+\clearpage
+
+\Sec{Specifications and design requirements}
+\begin{center}
+\renewcommand{\arraystretch}{1.25}
+\small\setlength{\tabcolsep}{4pt}
+\begin{tabular}{llll}
+\toprule
+Input voltage & $V_g = 36\unit{V}$ & Output voltage & $V = 12\unit{V}\pm1\%$\\
+Inductance & $L = 100\unit{\mu H}$ & Capacitance & $C = 47\unit{\mu F}$\\
+Capacitor ESR & $R_O = 20\unit{m\Omega}$ & Load & $R = 3\unit{\Omega}$\\
+Switching freq. & $f_s = 140\unit{kHz}$ & PWM ramp & $V_M = 1\unit{V}$\\
+Reference & $V_{ref} = 5\unit{V}$ & Requirements & max.\ $f_c$, \ $\varphi_m\ge 30^\circ$\\
+\bottomrule
+\end{tabular}
+\end{center}
+\textbf{Required:} maximum achievable loop-gain crossover $f_c$; phase margin $\varphi_m\ge30^\circ$; a complete feedback circuit (voltage sensing and PID compensator) with all component values; the modulator implementation is outside the design scope. The statement rates the converter at $75\unit{W}$; at the specified $R = 3\unit{\Omega}$ the output is $V^2/R = 48\unit{W}$ ($I = 4\unit{A}$, matching the $4\to3\unit{A}$ step of Step~8), and this operating point is used. The Step~8 line step ($48\to60\unit{V}$) is above the nominal $36\unit{V}$, so the loop is designed at $36\unit{V}$ and checked over $36$--$60\unit{V}$. All plots and simulations were computed in Python.
+
+\textbf{Bonus point (announced in class):} $f_c\ge1\unit{kHz}$ with all other requirements met; see \hyperref[sec:bonus]{p.~\pageref*{sec:bonus}}.
+
+%==========================================================
+\Sec{Step 1: Steady-state parameters}
+Ideal buck converter in CCM (Erickson Ch.~2: volt-second balance on $L$, charge balance on $C$, small-ripple approximation):
+\begin{gather}
+D = \frac{V}{V_g} = \frac{12}{36} = 0.333,\qquad
+I = I_L = \frac{V}{R} = \frac{12}{3} = 4\unit{A},\\
+I_g = D\,I = (0.333)(4) = 1.333\unit{A},\qquad
+P = V I = 48\unit{W}
+\end{gather}
+Inductor current ripple (peak) and output voltage ripple (peak-to-peak):
+\begin{align}
+\Delta i_L &= \frac{(V_g - V)\,D\,T_s}{2L} = \frac{(36-12)(0.333)(7.143\times10^{-6})}{2(100\times10^{-6})} = 0.286\unit{A}\\
+\Delta v_{C,pp} &= \frac{(2\Delta i_L)\,T_s}{8C} = \frac{(0.571)(7.143\times10^{-6})}{8(47\times10^{-6})} = 10.9\unit{mV}\\
+\Delta v_{ESR,pp} &= (2\Delta i_L)\,R_O = (0.571)(0.02) = 11.4\unit{mV}
+\end{align}
+CCM check (Chapter 5): \ $K = \dfrac{2L}{RT_s} = \dfrac{2(100\times10^{-6})}{(3)(7.143\times10^{-6})} = 9.33 > K_{crit} = 1-D = 0.667$ \ $\Rightarrow$ CCM ($I_{L,\min} = I - \Delta i_L = 3.71\unit{A} > 0$). At the light load of Step~8 ($R = 4\unit{\Omega}$): $K = 7.0 > 0.8$.
+
+Sensor gain and quiescent control voltage (PWM: $d = v_c/V_M$):
+\begin{equation}
+H = \frac{V_{ref}}{V} = \frac{5}{12} = 0.4167,
+\qquad
+V_c = D\,V_M = 0.333\unit{V}
+\end{equation}
+\begin{center}
+\renewcommand{\arraystretch}{1.25}
+\begin{tabular}{lccc}
+\toprule
+ & $V_g = 36\unit{V}$ (nominal) & $V_g = 48\unit{V}$ & $V_g = 60\unit{V}$\\
+\midrule
+$D = V/V_g$ & 0.333 & 0.250 & 0.200\\
+$I_g = DI$ (A) & 1.333 & 1.000 & 0.800\\
+$\Delta i_L$ (A, peak) & 0.286 & 0.321 & 0.343\\
+$i_{L,\max}$ / $i_{L,\min}$ (A) & 4.286 / 3.714 & 4.321 / 3.679 & 4.343 / 3.657\\
+$\Delta v_{C,pp}$ / $\Delta v_{ESR,pp}$ (mV) & 10.9 / 11.4 & 12.2 / 12.9 & 13.0 / 13.7\\
+$v_{out}$ ripple, switching simulation (mV p-p) & 14.2 & 16.6 & 18.3\\
+$V_c = DV_M$ (V) & 0.333 & 0.250 & 0.200\\
+$K_{crit} = 1-D$ \ (vs.\ $K = 9.33$) & 0.667 & 0.750 & 0.800\\
+\bottomrule
+\end{tabular}
+\end{center}
+The output ripple is $\le 0.15\%$ of $V$, well inside the $\pm1\%$ tolerance.
+
+%==========================================================
+\Sec{Step 2: Open-loop small-signal model: \texorpdfstring{$G_{vd}$, $G_{vg}$, $Z_o$, $Q$, $\omega_Z$, $\omega_P$, $G_o$}{Gvd, Gvg, Zo, Q, wZ, wP, Go}}
+Averaged equations (Erickson Ch.~7; capacitor voltage $v_C$, ESR $R_O$ in series with $C$):
+\begin{align}
+L\frac{d\langle i_L\rangle}{dt} &= d\,\langle v_g\rangle - \langle v\rangle,
+\qquad
+C\frac{d\langle v_C\rangle}{dt} = \langle i_L\rangle - \frac{\langle v\rangle}{R},
+\qquad
+\langle v\rangle = \langle v_C\rangle + R_O\left(\langle i_L\rangle - \frac{\langle v\rangle}{R}\right)
+\end{align}
+Perturbing ($d = D+\hat d$, $v_g = V_g + \hat v_g$, \dots) and linearizing:
+\begin{equation}
+sL\,\hat i = D\,\hat v_g + V_g\,\hat d - \hat v,
+\qquad
+\hat v = Z_p(s)\left(\hat i - \hat i_{load}\right),
+\qquad
+Z_p(s) = R\,\Big\|\left(R_O+\frac{1}{sC}\right) = \frac{R\,(1+sR_OC)}{1+s(R+R_O)C}
+\end{equation}
+\begin{center}
+\figSmallSignal
+\end{center}
+Solving the circuit:
+\begin{equation}
+\hat v = \frac{Z_p}{sL+Z_p}\left(D\,\hat v_g + V_g\,\hat d\right) - \left(sL\,\|\,Z_p\right)\hat i_{load},
+\qquad
+\frac{Z_p}{sL+Z_p} = \frac{1+sR_OC}{1+s\left(\dfrac{L}{R}+R_OC\right)+s^2LC\left(1+\dfrac{R_O}{R}\right)}
+\end{equation}
+\begin{align}
+\boxed{G_{vd}(s) = \left.\frac{\hat v}{\hat d}\right|_{\hat v_g=0,\,\hat i_{load}=0} = G_{d0}\,\frac{1+\dfrac{s}{\omega_z}}{\Delta(s)}},
+\qquad
+\boxed{G_{vg}(s) = \left.\frac{\hat v}{\hat v_g}\right|_{\hat d=0,\,\hat i_{load}=0} = G_{g0}\,\frac{1+\dfrac{s}{\omega_z}}{\Delta(s)}}
+\end{align}
+\begin{equation}
+\boxed{Z_o(s) = \left.-\frac{\hat v}{\hat i_{load}}\right|_{\hat d=0,\,\hat v_g=0} = \frac{sL\left(1+\dfrac{s}{\omega_z}\right)}{\Delta(s)}},
+\qquad
+\Delta(s) = 1 + \frac{s}{Q\,\omega_0} + \left(\frac{s}{\omega_0}\right)^2
+\end{equation}
+with
+\begin{gather}
+G_{d0} = V_g = \frac{V}{D},\qquad G_{g0} = D,\qquad
+\omega_z = \frac{1}{R_OC},\\
+\omega_P = \omega_0 = \frac{1}{\sqrt{LC\left(1+\dfrac{R_O}{R}\right)}},\qquad
+Q = \frac{1}{\omega_0\left(\dfrac{L}{R}+R_OC\right)}
+\end{gather}
+Numerical values ($V_g = 36\unit{V}$, $R = 3\unit{\Omega}$):
+\begin{center}
+\renewcommand{\arraystretch}{1.35}
+\small\setlength{\tabcolsep}{4pt}
+\begin{tabular}{lll}
+\toprule
+Parameter & Expression & Value\\
+\midrule
+Control-to-output gain (coefficient) & $G_o = G_{d0} = V_g$ & $36\unit{V}$ \ ($31.1\unit{dBV}$)\\
+Line-to-output gain & $G_{g0} = D$ & $0.333$ \ ($-9.54\unit{dB}$)\\
+Pole frequency (double pole) & $\omega_P = \omega_0 = 1/\sqrt{LC(1+R_O/R)}$ & $14.54\unit{krad/s}$ \ ($f_0 = 2.31\unit{kHz}$)\\
+Quality factor & $Q = 1/[\omega_0(L/R + R_OC)]$ & $2.01$ \ ($6.05\unit{dB}$)\\
+ESR zero & $\omega_z = 1/(R_OC)$ & $1.064\unit{Mrad/s}$ \ ($f_z = 169\unit{kHz} > f_s$)\\
+Characteristic impedance & $R_0 = \sqrt{L/C}$ & $1.46\unit{\Omega}$; \ $\mg{Z_o(j\omega_0)}\approx QR_0 = 2.92\unit{\Omega}$\\
+\bottomrule
+\end{tabular}
+\end{center}
+\textbf{Check against Erickson Table~8.2} (buck, $R_O = 0$): $G_{d0} = V/D = 36\unit{V}$, $G_{g0} = D$, $\omega_0 = 1/\sqrt{LC} = 14.59\unit{krad/s}$, $Q = R\sqrt{C/L} = 2.06$. The ESR changes $\omega_0$ by only $0.3\%$ and $Q$ by $2.5\%$, and adds the zero $\omega_z$. This zero lies above $f_s$, so the plant phase approaches $-180^\circ$ in the crossover region.
+
+%==========================================================
+\Sec{Step 3: Bode plots of \texorpdfstring{$G_{vd}$, $G_{vg}$, $Z_o$ and the loop gain $T$}{Gvd, Gvg, Zo and the loop gain T}}
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.8\textwidth]{gvd.pdf}
+\caption{Control-to-output transfer function $G_{vd}(s)$: $31.1\unit{dBV}$ flat, resonant peak $Q = 6.05\unit{dB}$ at $f_0 = 2.31\unit{kHz}$, $-40\unit{dB/dec}$ above $f_0$, ESR zero at $169\unit{kHz}$ ($-20\unit{dB/dec}$). Phase: $0^\circ\to-180^\circ$ around $f_0$, then rises toward $-90^\circ$ above $f_z$.}
+\end{figure}
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.8\textwidth]{gvg.pdf}
+\caption{Line-to-output transfer function $G_{vg}(s)$: same poles and zero as $G_{vd}$, scaled by $G_{g0} = D$ ($-9.54\unit{dB}$).}
+\end{figure}
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.8\textwidth]{zo.pdf}
+\caption{Open-loop output impedance $Z_o(s)$: inductive ($\omega L$, $+20\unit{dB/dec}$) below $f_0$, peak $QR_0 = 2.92\unit{\Omega}$ at $f_0$, capacitive ($1/\omega C$, $-20\unit{dB/dec}$) above $f_0$, and $\to R_O = 20\unit{m\Omega}$ above $f_z$.}
+\end{figure}
+Uncompensated loop gain ($G_c = 1$), from Erickson eq.~(9.4) $T = H\,G_c\,G_{vd}/V_M$ with the sensor $H$ and the PWM gain $1/V_M$:
+\begin{equation}
+T_u(s) = H\cdot\frac{1}{V_M}\cdot G_{vd}(s) = T_{u0}\,\frac{1+\dfrac{s}{\omega_z}}{\Delta(s)},
+\qquad
+T_{u0} = \frac{H\,V_g}{V_M} = \frac{(0.4167)(36)}{1} = 15\ \Rightarrow\ 23.5\unit{dB}
+\end{equation}
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.8\textwidth]{tu.pdf}
+\caption{Uncompensated loop gain $T_u(s)$: crossover $f_c = 9.2\unit{kHz}$ on the $-40\unit{dB/dec}$ slope with $\varphi_m = 10.7^\circ$; the $\varphi_m\ge30^\circ$ requirement is not met and $T_{u0} = 23.5\unit{dB}$ leaves a dc error of $1/(1+T_{u0}) = 6.3\%$.}
+\end{figure}
+
+%==========================================================
+\Sec{Step 4: Compensator \texorpdfstring{$G_c(s)$}{Gc(s)} and voltage sensing \texorpdfstring{$H(s)$}{H(s)} design}
+\SubSec{4.1 Voltage sensing \texorpdfstring{$H(s)$}{H(s)} and modulator gain}
+A resistive divider followed by a unity-gain buffer gives a frequency-independent sensor gain:
+\begin{equation}
+H = \frac{R_b}{R_a+R_b} = \frac{V_{ref}}{V} = \frac{5}{12}
+\quad\Rightarrow\quad
+R_a = \frac{7}{5}R_b:\qquad R_b = 10.0\unit{k\Omega},\quad R_a = 14.0\unit{k\Omega}\ (0.1\%)
+\end{equation}
+Modulator gain (sawtooth of amplitude $V_M$): $d = v_c/V_M$, so $\hat d/\hat v_c = 1/V_M = 1\unit{V^{-1}}$. DC accuracy: $V = V_{ref}(1 + R_a/R_b)$; with a $\pm0.05\%$ reference, $\pm0.1\%$ resistors and $0.5\unit{mV}$ op-amp offset the worst-case error is $0.05\% + \tfrac{14}{24}(0.2\%) + 0.01\% \approx 0.18\% < 1\%$.
+
+\SubSec{4.2 Maximum crossover frequency}
+Erickson (Sec.~9.5) keeps $f_c$ well below $f_s$ (typically $\le f_s/10$) because the averaged model loses accuracy near $f_s$. The project asks for the \emph{maximum} achievable $f_c$, so this limit was determined directly. In the averaged model a lead network can always supply the phase needed for $\varphi_m\ge30^\circ$; the real limit comes from the switching behavior that the averaged model omits:
+\begin{itemize}\setlength\itemsep{0pt}
+\item The compensator gain at $f_s$ grows roughly as $f_c^2$ (the plant falls at $-40\unit{dB/dec}$), so the switching ripple at the PWM input $v_c$ grows. The model $\hat d = \hat v_c/V_M$ assumes $v_c$ is nearly constant over a period; ripple on $v_c$ adds to the ramp slope and lowers the real modulator gain.
+\item The loop gain is proportional to $V_g$ ($T_{u0} = HV_g/V_M$), so at $V_g = 60\unit{V}$ the crossover is about $60/36$ times higher and moves toward $f_s/2$.
+\end{itemize}
+For each target $f_c^*$ the PID of Sec.~4.3 ($\varphi_m^* = 55^\circ$, $f_L = f_c^*/10$, $f_{p2} = f_s$) was built as an op-amp circuit and its loop gain was \emph{measured on the cycle-by-cycle switching model} by voltage injection (Erickson Sec.~9.6, eqs.~9.67--9.75; injected at the buffer output, where $Z_1 = 0$, so $T_v = T$ exactly) at $V_g = 36\unit{V}$ and $60\unit{V}$:
+\begin{center}
+\renewcommand{\arraystretch}{1.25}
+\small\setlength{\tabcolsep}{4pt}
+\begin{tabular}{cccccc}
+\toprule
+Target $f_c^*$ & Lead $\theta$ & $v_c$ ripple (p-p, \% of $V_M$) & Measured at $36\unit{V}$ & Measured at $60\unit{V}$ & $f_c(60\unit{V})/f_s$\\
+\midrule
+$20\unit{kHz}$ & $58.8^\circ$ & $65\unit{mV}$ (6.5\%) & $18.7\unit{kHz}$, $54.1^\circ$ & $30.0\unit{kHz}$, $50.5^\circ$ & 0.21\\
+$25\unit{kHz}$ & $59.8^\circ$ & $100\unit{mV}$ (10\%) & $22.4\unit{kHz}$, $52.9^\circ$ & $36.2\unit{kHz}$, $47.9^\circ$ & 0.26\\
+$30\unit{kHz}$ & $60.5^\circ$ & $139\unit{mV}$ (14\%) & $25.7\unit{kHz}$, $51.4^\circ$ & $41.0\unit{kHz}$, $44.7^\circ$ & 0.29\\
+$\mathbf{35\unit{kHz}}$ & $\mathbf{61.2^\circ}$ & $\mathbf{181\unit{mV}}$ \textbf{(18\%)} & $\mathbf{28.7\unit{kHz}}$, $\mathbf{49.7^\circ}$ & $\mathbf{44.4\unit{kHz}}$, $\mathbf{41.8^\circ}$ & \textbf{0.32}\\
+$40\unit{kHz}$ & $61.7^\circ$ & $225\unit{mV}$ (23\%) & $31.3\unit{kHz}$, $47.8^\circ$ & $46.7\unit{kHz}$, $39.3^\circ$ & 0.33\\
+$45\unit{kHz}$ & $62.2^\circ$ & $270\unit{mV}$ (27\%) & $33.8\unit{kHz}$, $45.9^\circ$ & $48.4\unit{kHz}$, $37.1^\circ$ & 0.35\\
+$50\unit{kHz}$ & $62.6^\circ$ & $316\unit{mV}$ (32\%) & $36.1\unit{kHz}$, $43.9^\circ$ & $49.7\unit{kHz}$, $35.3^\circ$ & 0.35\\
+\bottomrule
+\end{tabular}
+\end{center}
+Above $f_c^* = 35\unit{kHz}$ the ripple at the modulator input exceeds $20\%$ of $V_M$, the averaged model over-predicts the crossover by $28$--$39\%$ (vs.\ $22\%$ at $35\unit{kHz}$), and each extra $5\unit{kHz}$ of target adds only $\approx2.5\unit{kHz}$ of real bandwidth while the worst-case phase margin keeps falling. The design therefore uses the maximum practical value
+\begin{equation}
+\boxed{f_c = \frac{f_s}{4} = 35\unit{kHz}\quad(\text{averaged model, }V_g = 36\unit{V}),\qquad \varphi_m = 55^\circ}
+\end{equation}
+$\varphi_m = 55^\circ$ (rather than $30^\circ$) keeps the switching-model phase margin above $40^\circ$ at $V_g = 60\unit{V}$.
+
+\SubSec{4.3 PID compensator \texorpdfstring{$G_c(s)$}{Gc(s)} (Erickson Sec.~9.5.3)}
+\begin{equation}
+G_c(s) = G_{cm}\,\frac{\left(1+\dfrac{\omega_L}{s}\right)\left(1+\dfrac{s}{\omega_z}\right)}{\left(1+\dfrac{s}{\omega_{p1}}\right)\left(1+\dfrac{s}{\omega_{p2}}\right)},
+\qquad T(s) = G_c(s)\,T_u(s)
+\end{equation}
+\textbf{Plant at $f_c = 35\unit{kHz}$} ($f_c/f_0 = 15.1$):
+\begin{equation}
+\mg{T_u(j2\pi f_c)} = 0.0672\ (-23.45\unit{dB}),
+\qquad
+\angle T_u(j2\pi f_c) = \underbrace{-178.1^\circ}_{\text{poles}} + \underbrace{11.7^\circ}_{\text{ESR zero}} = -166.4^\circ
+\end{equation}
+PID form of Erickson eq.~(9.43). \textbf{PI zero (inverted zero)} at $f_L = f_c/10 = 3.5\unit{kHz}$, as in the book's example (9.60): phase at $f_c$: $-\tan^{-1}(f_L/f_c) = -5.71^\circ$.\\
+\textbf{High-frequency pole} at $f_{p2} = f_s = 140\unit{kHz}$ (attenuates the switching ripple): phase at $f_c$: $-\tan^{-1}(f_c/f_{p2}) = -14.04^\circ$.\\
+\textbf{Lead phase} required at $f_c$ ($\varphi_m = 180^\circ + \angle T$, eq.~9.20), and the lead zero and pole from eq.~(9.36):
+\begin{equation}
+\theta = \varphi_m - 180^\circ - \angle T_u + \tan^{-1}\frac{f_L}{f_c} + \tan^{-1}\frac{f_c}{f_{p2}}
+= 55^\circ - 180^\circ + 166.43^\circ + 5.71^\circ + 14.04^\circ = 61.17^\circ
+\end{equation}
+\begin{align}
+f_z &= f_c\sqrt{\frac{1-\sin\theta}{1+\sin\theta}} = 35\unit{kHz}\sqrt{\frac{1-0.8761}{1+0.8761}} = 9.00\unit{kHz},
+&
+f_{p1} &= f_c\sqrt{\frac{1+\sin\theta}{1-\sin\theta}} = 136.2\unit{kHz}
+\end{align}
+\textbf{Mid-band gain} from $\mg{T(j2\pi f_c)} = 1$ (the lead gives $\sqrt{f_{p1}/f_z}$ at $f_c = \sqrt{f_zf_{p1}}$):
+\begin{equation}
+G_{cm} = \frac{1}{\mg{T_u}\cdot\mg{1+\dfrac{f_L}{jf_c}}\cdot\sqrt{\dfrac{f_{p1}}{f_z}}\cdot\mg{\dfrac{1}{1+jf_c/f_{p2}}}}
+= \frac{1}{(0.0672)(1.005)(3.891)(0.970)} = 3.92\ \Rightarrow\ 11.87\unit{dB}
+\end{equation}
+\begin{equation}
+\boxed{G_c(s) = 3.92\,\frac{\left(1+\dfrac{2\pi(3.5\unit{kHz})}{s}\right)\left(1+\dfrac{s}{2\pi(9.00\unit{kHz})}\right)}{\left(1+\dfrac{s}{2\pi(136.2\unit{kHz})}\right)\left(1+\dfrac{s}{2\pi(140\unit{kHz})}\right)}}
+\end{equation}
+$\mg{G_c(j2\pi f_c)} = 14.9$ ($23.45\unit{dB}$) $= 1/\mg{T_u(j2\pi f_c)}$. The book's asymptotic formula (as in eq.~9.58), $G_{cm}\approx(f_c/f_0)^2\,(1/T_{u0})\,\sqrt{f_z/f_{p1}} = (15.13)^2(1/15)(0.257) = 3.92$, gives the same value.
+Result (averaged model): $f_c = 35.0\unit{kHz}$, $\varphi_m = 55.0^\circ$ at $36\unit{V}$; $44.8\unit{kHz}$, $54.5^\circ$ at $48\unit{V}$; $54.1\unit{kHz}$, $53.0^\circ$ at $60\unit{V}$. The integrator gives zero steady-state error, and $\mg{T(j2\pi\cdot 120\unit{Hz})} = 65\unit{dB}$ (the book recommends $\ge20\unit{dB}$, eq.~9.31).
+
+%==========================================================
+\Sec{Step 5: Bode plot of the loop gain with \texorpdfstring{$G_c(s)$}{Gc(s)}}
+Bode plots below use the standard component values of Step~6 (realized $G_c$) and a $40\unit{MHz}$ op amp.
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.8\textwidth]{gc.pdf}
+\caption{Compensator $G_c(s)$ (Type-III realization, Step~6): $-20\unit{dB/dec}$ integrator below $f_L$, minimum near $G_{cm}$, lead phase boost peaking at $+43^\circ$ near $30\unit{kHz}$, just below $f_c$, high-frequency poles $f_{p1}$, $f_{p2}$ near $f_s$.}
+\end{figure}
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.8\textwidth]{tc.pdf}
+\caption{Compensated loop gain $T(s) = G_c(s)\,\dfrac{1}{V_M}\,G_{vd}(s)\,H$ for $V_g = 36$, $48$, $60\unit{V}$ (averaged model) and the loop gain measured on the switching model at $36\unit{V}$ (circles, voltage injection). The phase does not depend on $V_g$; the magnitude scales with $V_g$.}
+\end{figure}
+\begin{center}
+\renewcommand{\arraystretch}{1.3}
+\small\setlength{\tabcolsep}{4pt}
+\begin{tabular}{lccc}
+\toprule
+ & Averaged, ideal op amp & Averaged, OPA1612 & Switching model (measured)\\
+\midrule
+$V_g = 36\unit{V}$ & $f_c = 34.3\unit{kHz}$, \ $\varphi_m = 55.8^\circ$ & $34.5\unit{kHz}$, \ $55.3^\circ$ & $27.8\unit{kHz}$, \ $49.9^\circ$\\
+$V_g = 48\unit{V}$ & $44.0\unit{kHz}$, \ $56.0^\circ$ & $44.5\unit{kHz}$, \ $55.0^\circ$ & $34.4\unit{kHz}$, \ $48.5^\circ$\\
+$V_g = 60\unit{V}$ & $53.3\unit{kHz}$, \ $54.9^\circ$ & $54.0\unit{kHz}$, \ $53.4^\circ$ & $42.1\unit{kHz}$, \ $44.2^\circ$\\
+\bottomrule
+\end{tabular}
+\end{center}
+All cases satisfy $\varphi_m\ge 30^\circ$ with a single crossover and no right-half-plane poles in $T$, so the phase-margin test applies. The switching model crosses over $\approx 19\%$ lower than the averaged model because the $\approx 0.19\unit{V}$ p-p ripple on $v_c$ reduces the effective PWM gain below $1/V_M$ (Sec.~4.2).
+
+\textbf{Closed-loop performance} (Erickson Sec.~9.2--9.4, $V_g = 36\unit{V}$, OPA1612):
+\begin{center}
+\renewcommand{\arraystretch}{1.25}
+\small\setlength{\tabcolsep}{4pt}
+\begin{tabular}{>{\raggedright\arraybackslash}p{4.6cm}>{\raggedright\arraybackslash}p{3.4cm}>{\raggedright\arraybackslash}p{7.6cm}}
+\toprule
+Quantity & Open loop & Closed loop\\
+\midrule
+Line-to-output at $120\unit{Hz}$ & $\mg{G_{vg}} = -9.5\unit{dB}$ & $\mg{G_{vg}/(1+T)} = -74.5\unit{dB}$, i.e.\ $65\unit{dB}$ more rejection (eq.~9.5)\\
+Output impedance, peak & $2.92\unit{\Omega}$ at $2.31\unit{kHz}$ & $\mg{Z_o/(1+T)}\le0.12\unit{\Omega}$ (peak at $22.8\unit{kHz}$) (eq.~9.6)\\
+Reference-to-output $\hat v/\hat v_{ref}$ & --- & $(1/H)\,T/(1+T)$: dc gain $1/H = 2.4$ exactly; $-3\unit{dB}$ bandwidth $57\unit{kHz}$ (eq.~9.7)\\
+Closed-loop $Q$ from $\varphi_m$ & --- & $Q = \sqrt{\cos\varphi_m}/\sin\varphi_m = 0.91$ for $55.8^\circ$; $1.05$ for the switching-model $49.9^\circ$ (eq.~9.25)\\
+\bottomrule
+\end{tabular}
+\end{center}
+The exact $\mg{T/(1+T)}$ peaks at $+2.3\unit{dB}$ ($18\unit{kHz}$), slightly above the two-pole estimate of eq.~(9.25), because the PI zero and the lead network add poles and zeros near $f_c$.
+
+%==========================================================
+\Sec{Step 6: Compensator implementation with an op amp}
+The PID is realized as a Type-III error amplifier. The sensed voltage $v_s = Hv$ drives the inverting input through $Z_i$; the reference drives the non-inverting input.
+\begin{center}
+\figTypeIII{0.85}
+\end{center}
+Ideal op amp ($v_- = v_+ = V_{ref}$), KCL at the inverting node:
+\begin{equation}
+\frac{v_s - V_{ref}}{Z_i} = \frac{V_{ref} - v_c}{Z_f}
+\quad\Rightarrow\quad
+v_c = V_{ref}\left(1+\frac{Z_f}{Z_i}\right) - \frac{Z_f}{Z_i}\,H\,v
+\quad\Rightarrow\quad
+\hat v_c = -\frac{Z_f(s)}{Z_i(s)}\,H\,\hat v
+\end{equation}
+The minus sign is the subtraction of the summing junction, so $G_c(s) = Z_f/Z_i$ enters $T = G_c\,\frac{1}{V_M}\,G_{vd}\,H$ with a positive sign (negative feedback: $v\uparrow\ \Rightarrow\ v_c\downarrow\ \Rightarrow\ d\downarrow$). At dc $C_1$ is open, the integrator forces $Hv = V_{ref}$, and $v_c$ settles at $DV_M$.
+\begin{gather}
+Z_i = R_1\,\Big\|\left(R_3+\frac{1}{sC_3}\right) = R_1\,\frac{1+sR_3C_3}{1+s(R_1+R_3)C_3},\\
+Z_f = \left(R_2+\frac{1}{sC_1}\right)\Big\|\frac{1}{sC_2} = \frac{1+sR_2C_1}{s(C_1+C_2)\left(1+sR_2\dfrac{C_1C_2}{C_1+C_2}\right)}
+\end{gather}
+\begin{equation}
+\frac{Z_f}{Z_i} = \underbrace{\frac{R_2C_1}{R_1(C_1+C_2)}}_{G_{cm}}\,
+\frac{\left(1+\dfrac{1}{sR_2C_1}\right)\left(1+s(R_1+R_3)C_3\right)}{\left(1+sR_3C_3\right)\left(1+sR_2\dfrac{C_1C_2}{C_1+C_2}\right)}
+\end{equation}
+Matching with the PID of Step~4:
+\begin{equation}
+\omega_L = \frac{1}{R_2C_1},\qquad
+\omega_z = \frac{1}{(R_1+R_3)C_3},\qquad
+\omega_{p1} = \frac{1}{R_3C_3},\qquad
+\omega_{p2} = \frac{C_1+C_2}{R_2C_1C_2},\qquad
+G_{cm} = \frac{R_2C_1}{R_1(C_1+C_2)}
+\end{equation}
+Design equations (choose $R_1 = 10\unit{k\Omega}$):
+\begin{align*}
+R_3 &= \frac{R_1}{f_{p1}/f_z - 1} = \frac{10\unit{k\Omega}}{15.14 - 1} = 707\unit{\Omega},
+&
+C_3 &= \frac{1}{2\pi f_{p1}R_3} = \frac{1}{2\pi(136.2\unit{kHz})(707)} = 1.65\unit{nF}\\
+k &= \frac{C_1}{C_1+C_2} = 1 - \frac{f_L}{f_{p2}} = 1 - \frac{3.5}{140} = 0.975,
+&
+R_2 &= \frac{G_{cm}R_1}{k} = \frac{(3.92)(10\unit{k\Omega})}{0.975} = 40.2\unit{k\Omega}\\
+C_1 &= \frac{1}{2\pi f_LR_2} = \frac{1}{2\pi(3.5\unit{kHz})(40.2\unit{k\Omega})} = 1.13\unit{nF},
+&
+C_2 &= C_1\,\frac{1-k}{k} = 29.0\unit{pF}
+\end{align*}
+Standard values and the realized compensator:
+\begin{center}
+\renewcommand{\arraystretch}{1.3}
+\begin{tabular}{lccc}
+\toprule
+Component & Calculated & Selected & Realized parameter\\
+\midrule
+$R_1$ & $10\unit{k\Omega}$ & $10.0\unit{k\Omega}$ (1\%) & $G_{cm} = 3.92$ ($11.87\unit{dB}$)\\
+$R_2$ & $40.2\unit{k\Omega}$ & $40.2\unit{k\Omega}$ (1\%) & $f_L = 3.60\unit{kHz}$\\
+$R_3$ & $707\unit{\Omega}$ & $698\unit{\Omega}$ (1\%) & $f_z = 9.30\unit{kHz}$\\
+$C_1$ & $1.13\unit{nF}$ & $1.1\unit{nF}$ (C0G) & $f_{p1} = 142.5\unit{kHz}$\\
+$C_2$ & $29.0\unit{pF}$ & $27\unit{pF}$ (C0G) & $f_{p2} = 150.2\unit{kHz}$\\
+$C_3$ & $1.65\unit{nF}$ & $1.6\unit{nF}$ (C0G) & \\
+\bottomrule
+\end{tabular}
+\end{center}
+\textbf{Op amp.} $\mg{G_c(j2\pi f_s)} = 30.9$, so the inverting stage needs $\text{GBW} \gg 31\times140\unit{kHz} = 4.3\unit{MHz}$. The OPA1612 (dual: $U_{1A}$ buffer, $U_{1B}$ error amplifier) has $\text{GBW} = 40\unit{MHz}$, $27\unit{V/\mu s}$ slew rate and $\pm2.25$ to $\pm18\unit{V}$ supply; with $\pm12\unit{V}$ supplies its finite gain shifts the crossover only from $34.3$ to $34.5\unit{kHz}$ and $\varphi_m$ from $55.8^\circ$ to $55.3^\circ$.
+
+%==========================================================
+\Sec{Step 7: Complete circuit (sensing, error amplifier, compensator, modulator)}
+\begin{figure}[H]
+\centering
+\figComplete
+\caption{Complete feedback system: voltage sensing ($R_a$, $R_b$, buffer $U_{1A}$), error amplifier with Type-III PID compensator ($U_{1B}$, $V_{ref}$), and trailing-edge PWM modulator (comparator CMP, $0\to1\unit{V}$ sawtooth at $140\unit{kHz}$, gate driver). $q = 1$ (switch on) while $v_c > v_{saw}$, so $d = v_c/V_M$.}
+\end{figure}
+\begin{center}
+\renewcommand{\arraystretch}{1.25}
+\small\setlength{\tabcolsep}{4pt}
+\begin{tabular}{>{\raggedright\arraybackslash}p{2.7cm}>{\raggedright\arraybackslash}p{8.3cm}>{\raggedright\arraybackslash}p{4.6cm}}
+\toprule
+Block & Components & Function\\
+\midrule
+Power stage & $L = 100\unit{\mu H}$, $C = 47\unit{\mu F}$ ($R_O = 20\unit{m\Omega}$), $R = 3\unit{\Omega}$, $S_T$, $S_D$ & $V_g\to V$, $D = 1/3$\\
+Voltage sensing & $R_a = 14.0\unit{k\Omega}$, $R_b = 10.0\unit{k\Omega}$ (0.1\%), $U_{1A}$ & $v_s = Hv$, \ $H = 5/12$\\
+Reference & $V_{ref} = 5.000\unit{V}$ ($\pm0.05\%$) & sets $V = V_{ref}/H = 12\unit{V}$\\
+Error amplifier + PID & $U_{1B}$, $R_1 = 10.0\unit{k\Omega}$, $R_2 = 40.2\unit{k\Omega}$, $R_3 = 698\unit{\Omega}$, $C_1 = 1.1\unit{nF}$, $C_2 = 27\unit{pF}$, $C_3 = 1.6\unit{nF}$ & $v_c = V_{ref}(1+Z_f/Z_i) - (Z_f/Z_i)\,v_s$\\
+Op amp & OPA1612 (dual), $\pm12\unit{V}$ supply & $U_{1A}$, $U_{1B}$\\
+Modulator (given) & comparator, sawtooth $V_M = 1\unit{V}$, $f_s = 140\unit{kHz}$, gate driver & $d = v_c/V_M$\\
+\bottomrule
+\end{tabular}
+\end{center}
+
+%==========================================================
+\Sec{Step 8: Time-domain simulation (\texorpdfstring{$V_g$: $48\to60$\,V; $I$: $4\to3$\,A}{Vg 48 to 60 V; I 4 to 3 A})}
+\textbf{Simulation model.} Cycle-by-cycle switching model of the circuit of Step~7: ideal switch and diode, $L$, $C$ with ESR, the load; the buffered divider; the Type-III network with the selected component values (ideal op amp); and a comparator against a $0\to1\unit{V}$, $140\unit{kHz}$ sawtooth (natural sampling, one turn-off per period). Each switch state is a linear circuit integrated exactly with the matrix exponential; switching instants are located by bisection. The averaged large-signal model (Erickson Ch.~7; same circuit, $q\to d = v_c/V_M$) is overlaid. Both runs start from the steady state and the step is applied at $t = 1\unit{ms}$.
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.86\textwidth]{step_vg.pdf}
+\caption{Input-voltage step $V_g$: $48\to60\unit{V}$ ($R = 3\unit{\Omega}$). Output voltage, inductor current, and control voltage $v_c$ (the PWM input). $D$ moves from $0.250$ to $0.200$.}
+\end{figure}
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.86\textwidth]{step_load.pdf}
+\caption{Load-current step $I$: $4\to3\unit{A}$ ($R$: $3\to4\unit{\Omega}$, $V_g = 36\unit{V}$). One PWM pulse is skipped ($d = 0$ for one cycle; $v_c$ dips to $-0.13\unit{V}$), then $v_c$ returns to $DV_M = 0.333\unit{V}$.}
+\end{figure}
+\begin{center}
+\renewcommand{\arraystretch}{1.3}
+\small\setlength{\tabcolsep}{4pt}
+\begin{tabular}{lcc}
+\toprule
+ & $V_g$: $48\to60\unit{V}$ & $I$: $4\to3\unit{A}$\\
+\midrule
+Peak $v_{out}$, switching model (instantaneous) & $12.032\unit{V}$ ($+0.27\%$) & $12.089\unit{V}$ ($+0.74\%$)\\
+Minimum $v_{out}$ after the step (instantaneous) & $11.988\unit{V}$ & $11.971\unit{V}$\\
+Peak deviation of the period-averaged $v_{out}$ & $+26\unit{mV}$ at $21\unit{\mu s}$ & $+71\unit{mV}$ at $14\unit{\mu s}$\\
+Peak deviation, averaged model & $+18\unit{mV}$ & $+95\unit{mV}$\\
+Recovery to within $\pm0.2\%$ ($\pm24\unit{mV}$, period-averaged) & $36\unit{\mu s}$ & $14\unit{\mu s}$\\
+$v_{out}$ inside $12\unit{V}\pm1\%$ at all times & yes & yes\\
+Final value / duty cycle & $12.000\unit{V}$ / $D = 0.200$ & $12.000\unit{V}$ / $D = 0.333$\\
+\bottomrule
+\end{tabular}
+\end{center}
+Both transients are well damped (consistent with $\varphi_m = 44$--$50^\circ$ measured on the switching model, i.e.\ $Q\approx1$ by eq.~9.25), recover within about five switching periods, and settle to exactly $12.000\unit{V}$ because of the integrator in $G_c$. The output stays within the $\pm1\%$ band throughout both steps.
+
+%==========================================================
+\clearpage
+\section*{Bonus Point (announced in class): \texorpdfstring{$f_c\ge1\unit{kHz}$}{fc >= 1 kHz}}\label{sec:bonus}
+\addcontentsline{toc}{section}{Bonus Point (announced in class): \texorpdfstring{$f_c\ge1\unit{kHz}$}{fc >= 1 kHz}}
+\textbf{Criterion:} loop-gain crossover $f_c\ge1\unit{kHz}$ (not $10\unit{kHz}$) while all other requirements, including $\varphi_m\ge30^\circ$, are still met.
+
+\textbf{Result: met.} Designed $f_c = 34.3\unit{kHz}$ with $\varphi_m = 55.8^\circ$ ($V_g = 36\unit{V}$, averaged model). The lowest crossover in any case is $27.8\unit{kHz}$ (switching model), i.e.\ $27.8\times$ the threshold, and the lowest phase margin is $44.2^\circ$.
+
+\textbf{Definitions.} $T = G_c\,\frac{1}{V_M}\,G_{vd}\,H$; $f_c$ is where $\mg{T(j2\pi f_c)} = 1$ ($0\unit{dB}$); $\varphi_m = 180^\circ + \angle T(j2\pi f_c)$. $T$ has no right-half-plane poles and a single $0\unit{dB}$ crossing, so the phase-margin test applies.
+
+\textbf{Check at $f = 1\unit{kHz}$} ($V_g = 36\unit{V}$, Step~6 components, $f/f_0 = 0.432$):
+\begin{gather}
+\mg{T_u} = \frac{15}{\mg{1-0.432^2 + j\,0.432/2.01}} = 17.83,\qquad
+\mg{G_c} = 3.924\,\mg{1+\tfrac{3.60}{j1}}\,\mg{1+\tfrac{j1}{9.30}} = 14.74\\
+\mg{T(j2\pi\cdot1\unit{kHz})} = 17.83\times14.74 = 263\ (48.4\unit{dB}),\qquad \angle T = -14.5^\circ - 69.1^\circ = -83.6^\circ
+\end{gather}
+(switching model, measured: $46.6\unit{dB}$, $-83.4^\circ$). $\mg{T}\gg1$ at $1\unit{kHz}$ and $\mg{T}$ crosses $0\unit{dB}$ only once, so $f_c$ is well above $1\unit{kHz}$ (Fig.~\ref{fig:bonusfc}).
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.62\textwidth]{bonus_fc.pdf}
+\caption{Loop gain with the $1\unit{kHz}$ threshold (dashed; shaded: $f<1\unit{kHz}$). Lines: averaged model with the OPA1612 at $V_g = 36$, $48$, $60\unit{V}$ (dots: crossovers $34.5$, $44.5$, $54.0\unit{kHz}$). Circles: switching model at $36\unit{V}$ ($f_c = 27.8\unit{kHz}$). Dotted: $\angle T = -150^\circ$, the $\varphi_m = 30^\circ$ limit.}
+\label{fig:bonusfc}
+\end{figure}
+\begin{center}
+\renewcommand{\arraystretch}{1.2}
+\small\setlength{\tabcolsep}{5pt}
+\begin{tabular}{llcc}
+\toprule
+Model & Load & $f_c$ (kHz) at $V_g = 36$ / $48$ / $60\unit{V}$ & $\varphi_m$ at $V_g = 36$ / $48$ / $60\unit{V}$\\
+\midrule
+Averaged, ideal op amp & $R = 3\unit{\Omega}$ & $34.3$ / $44.0$ / $53.3$ & $55.8^\circ$ / $56.0^\circ$ / $54.9^\circ$\\
+Averaged, OPA1612 & $R = 3\unit{\Omega}$ & $34.5$ / $44.5$ / $54.0$ & $55.3^\circ$ / $55.0^\circ$ / $53.4^\circ$\\
+Averaged, OPA1612 & $R = 4\unit{\Omega}$ & $34.6$ / $44.6$ / $54.1$ & $54.8^\circ$ / $54.6^\circ$ / $53.1^\circ$\\
+Switching model, measured & $R = 3\unit{\Omega}$ & $27.8$ / $34.4$ / $42.1$ & $49.9^\circ$ / $48.5^\circ$ / $44.2^\circ$\\
+\midrule
+\textbf{Worst case} & & $\mathbf{27.8} \ge 1$ \checkmark & $\mathbf{44.2^\circ} \ge 30^\circ$ \checkmark\\
+\bottomrule
+\end{tabular}
+\end{center}
+All other requirements are met as well (\hyperref[sec:reqcheck]{Requirements check, p.~\pageref*{sec:reqcheck}}).
+
+%==========================================================
+\needspace{18\baselineskip}
+\section*{Requirements check}\label{sec:reqcheck}
+\addcontentsline{toc}{section}{Requirements check}
+Worst value over all cases ($V_g = 36$--$60\unit{V}$, $R = 3$ and $4\unit{\Omega}$, averaged and switching models).
+\begin{center}
+\renewcommand{\arraystretch}{1.3}
+\small\setlength{\tabcolsep}{4pt}
+\begin{tabular}{>{\raggedright\arraybackslash}p{4.2cm}>{\raggedright\arraybackslash}p{3.4cm}>{\raggedright\arraybackslash}p{7.0cm}>{\raggedright\arraybackslash}p{1.2cm}}
+\toprule
+Requirement & Target & Achieved (worst case) & Status\\
+\midrule
+\textbf{Bonus point: crossover} & $\boldsymbol{f_c\ge1\unit{kHz}}$ & lowest $\boldsymbol{f_c = 27.8\unit{kHz}}$ (\hyperref[sec:bonus]{p.~\pageref*{sec:bonus}}) & \textbf{met}\\
+Crossover (project) & maximum achievable & $f_c = f_s/4 = 35\unit{kHz}$; higher targets add little real bandwidth (Sec.~4.2) & met\\
+Phase margin & $\varphi_m\ge30^\circ$ & lowest $\varphi_m = 44.2^\circ$ (switching model, $60\unit{V}$) & met\\
+Validity of the phase-margin test & one crossover, no RHP poles in $T$ & single $0\unit{dB}$ crossing; no RHP poles; $\angle T > -180^\circ$ below $f_s/2$ (gain margin $\infty$) & met\\
+DC output voltage & $12\unit{V}\pm1\%$ & zero steady-state error (integrator); tolerances $0.18\%$ (Sec.~4.1) & met\\
+Output ripple & within $\pm1\%$ & $\le0.15\%$ of $V$ (Step 1) & met\\
+Line step $48\to60\unit{V}$ & within $\pm1\%$ & $+0.27\%$ / $-0.10\%$ (Step 8) & met\\
+Load step $4\to3\unit{A}$ & within $\pm1\%$ & $+0.74\%$ / $-0.24\%$ (Step 8) & met\\
+Complete design & sensing, error amp, PID, all values & Sec.~4.1, Steps 6 and 7 & met\\
+\bottomrule
+\end{tabular}
+\end{center}
+
+%==========================================================
+\Sec{Design summary}
+\begin{center}
+\renewcommand{\arraystretch}{1.25}
+\small\setlength{\tabcolsep}{4pt}
+\begin{tabular}{>{\raggedright\arraybackslash}p{3.6cm}>{\raggedright\arraybackslash}p{12.4cm}}
+\toprule
+Sensor & $H = 5/12$: \ $R_a = 14.0\unit{k\Omega}$, $R_b = 10.0\unit{k\Omega}$, buffer\\
+Compensator & PID (Type III): $R_1 = 10.0\unit{k\Omega}$, $R_2 = 40.2\unit{k\Omega}$, $R_3 = 698\unit{\Omega}$, $C_1 = 1.1\unit{nF}$, $C_2 = 27\unit{pF}$, $C_3 = 1.6\unit{nF}$\\
+Crossover / phase margin & $34.3\unit{kHz}\approx f_s/4$, \ $55.8^\circ$ (averaged); \ $27.8\unit{kHz}$, \ $49.9^\circ$ (switching model) at $36\unit{V}$\\
+Worst case ($V_g = 60\unit{V}$) & $53.3\unit{kHz}$, $54.9^\circ$ (averaged); \ $42.1\unit{kHz}$, $44.2^\circ$ (switching model)\\
+Transients & line step $48\to60\unit{V}$: $+32\unit{mV}$ peak; \ load step $4\to3\unit{A}$: $+89\unit{mV}$ peak; both within $\pm1\%$\\
+Bonus point & $f_c\ge1\unit{kHz}$: \textbf{met} (lowest $f_c = 27.8\unit{kHz}$, $\varphi_m\ge44.2^\circ$; \hyperref[sec:bonus]{p.~\pageref*{sec:bonus}})\\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\input{additional_work.tex}
+
+\end{document}
